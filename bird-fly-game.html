@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Bird Fly</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0f172a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Bird Fly">
+<link rel="apple-touch-icon" href="icon.png">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    height: 100%;
+    overscroll-behavior: none;
+  }
+  body {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    height: 100dvh;
+    background: linear-gradient(180deg, #1e293b, #0f172a);
+    font-family: 'Segoe UI', Arial, sans-serif;
+    overflow: hidden;
+    touch-action: none;
+    position: fixed;
+    width: 100%;
+  }
+  #gameContainer {
+    position: relative;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+    border-radius: 12px;
+    overflow: hidden;
+    max-height: 100dvh;
+    max-width: 100vw;
+    aspect-ratio: 400 / 600;
+    height: 100dvh;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(180deg, #7ec8e3 0%, #a3d9f5 60%, #b8e0a0 100%);
+  }
+  #ui {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    pointer-events: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    color: #fff;
+    text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+  }
+  #score {
+    margin-top: 20px;
+    font-size: 42px;
+    font-weight: 800;
+  }
+  #message {
+    position: absolute;
+    top: 45%;
+    text-align: center;
+    background: rgba(0,0,0,0.55);
+    padding: 20px 30px;
+    border-radius: 14px;
+    pointer-events: none;
+  }
+  #message h1 { font-size: 24px; margin-bottom: 8px; }
+  #message p { font-size: 15px; opacity: 0.9; }
+  #best {
+    font-size: 14px;
+    margin-top: 4px;
+    opacity: 0.85;
+  }
+</style>
+</head>
+<body>
+<div id="gameContainer">
+  <canvas id="game" width="400" height="600"></canvas>
+  <div id="ui">
+    <div id="score">0</div>
+    <div id="best">Best: 0</div>
+    <div id="message">
+      <h1>🐦 Bird Fly</h1>
+      <p>Tap / Click / Space to fly</p>
+      <p>Avoid the pipes!</p>
+    </div>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+
+const scoreEl = document.getElementById('score');
+const bestEl = document.getElementById('best');
+const messageEl = document.getElementById('message');
+
+let best = parseInt(localStorage.getItem ? 0 : 0) || 0; // storage not reliable, keep in-memory
+let bestScore = 0;
+
+let bird, pipes, frame, score, gameState; // gameState: 'ready', 'playing', 'over'
+
+const GRAVITY = 0.45;
+const FLAP = -7.6;
+const PIPE_GAP = 150;
+const PIPE_WIDTH = 62;
+const PIPE_SPEED = 2.6;
+const PIPE_INTERVAL = 95;
+
+function resetGame() {
+  bird = {
+    x: 90,
+    y: H / 2,
+    vy: 0,
+    r: 14,
+    rotation: 0
+  };
+  pipes = [];
+  frame = 0;
+  score = 0;
+  gameState = 'ready';
+  scoreEl.textContent = '0';
+  messageEl.style.display = 'flex';
+  messageEl.innerHTML = '<h1>🐦 Bird Fly</h1><p>Tap / Click / Space to fly</p><p>Avoid the pipes!</p>';
+}
+
+function flap() {
+  if (gameState === 'ready') {
+    gameState = 'playing';
+    messageEl.style.display = 'none';
+  }
+  if (gameState === 'playing') {
+    bird.vy = FLAP;
+  }
+  if (gameState === 'over') {
+    resetGame();
+  }
+}
+
+function spawnPipe() {
+  const margin = 60;
+  const gapY = margin + Math.random() * (H - margin * 2 - PIPE_GAP - 100);
+  pipes.push({ x: W, gapY: gapY, passed: false });
+}
+
+function update() {
+  if (gameState !== 'playing') return;
+
+  bird.vy += GRAVITY;
+  bird.y += bird.vy;
+  bird.rotation = Math.max(-0.5, Math.min(1.2, bird.vy / 10));
+
+  frame++;
+  if (frame % PIPE_INTERVAL === 0) spawnPipe();
+
+  for (let p of pipes) {
+    p.x -= PIPE_SPEED;
+    if (!p.passed && p.x + PIPE_WIDTH < bird.x) {
+      p.passed = true;
+      score++;
+      scoreEl.textContent = score;
+    }
+  }
+  pipes = pipes.filter(p => p.x > -PIPE_WIDTH);
+
+  // collisions
+  if (bird.y + bird.r > H - 20 || bird.y - bird.r < 0) {
+    endGame();
+  }
+  for (let p of pipes) {
+    if (bird.x + bird.r > p.x && bird.x - bird.r < p.x + PIPE_WIDTH) {
+      if (bird.y - bird.r < p.gapY || bird.y + bird.r > p.gapY + PIPE_GAP) {
+        endGame();
+      }
+    }
+  }
+}
+
+function endGame() {
+  if (gameState !== 'playing') return;
+  gameState = 'over';
+  if (score > bestScore) bestScore = score;
+  bestEl.textContent = 'Best: ' + bestScore;
+  messageEl.style.display = 'flex';
+  messageEl.innerHTML = `<h1>💥 Game Over</h1><p>Score: ${score}</p><p>Tap to try again</p>`;
+}
+
+function drawBackgroundExtras() {
+  // ground
+  ctx.fillStyle = '#8bc34a';
+  ctx.fillRect(0, H - 20, W, 20);
+  ctx.fillStyle = '#689f38';
+  for (let i = 0; i < W; i += 20) {
+    ctx.fillRect(i + (frame * -PIPE_SPEED) % 20, H - 20, 10, 6);
+  }
+}
+
+function drawPipes() {
+  ctx.fillStyle = '#4caf50';
+  ctx.strokeStyle = '#2e7d32';
+  ctx.lineWidth = 3;
+  for (let p of pipes) {
+    // top pipe
+    ctx.fillRect(p.x, 0, PIPE_WIDTH, p.gapY);
+    ctx.strokeRect(p.x, 0, PIPE_WIDTH, p.gapY);
+    ctx.fillRect(p.x - 4, p.gapY - 22, PIPE_WIDTH + 8, 22);
+    ctx.strokeRect(p.x - 4, p.gapY - 22, PIPE_WIDTH + 8, 22);
+    // bottom pipe
+    const bottomY = p.gapY + PIPE_GAP;
+    ctx.fillRect(p.x, bottomY, PIPE_WIDTH, H - bottomY - 20);
+    ctx.strokeRect(p.x, bottomY, PIPE_WIDTH, H - bottomY - 20);
+    ctx.fillRect(p.x - 4, bottomY, PIPE_WIDTH + 8, 22);
+    ctx.strokeRect(p.x - 4, bottomY, PIPE_WIDTH + 8, 22);
+  }
+}
+
+function drawBird() {
+  ctx.save();
+  ctx.translate(bird.x, bird.y);
+  ctx.rotate(bird.rotation);
+  // body
+  ctx.fillStyle = '#ffca28';
+  ctx.beginPath();
+  ctx.ellipse(0, 0, bird.r, bird.r * 0.8, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // wing
+  ctx.fillStyle = '#fb8c00';
+  ctx.beginPath();
+  const wingFlap = Math.sin(frame * 0.4) * 4;
+  ctx.ellipse(-4, 2 + wingFlap, 7, 5, 0.3, 0, Math.PI * 2);
+  ctx.fill();
+  // eye
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.arc(6, -4, 4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#000';
+  ctx.beginPath();
+  ctx.arc(7.5, -4, 2, 0, Math.PI * 2);
+  ctx.fill();
+  // beak
+  ctx.fillStyle = '#ff5722';
+  ctx.beginPath();
+  ctx.moveTo(bird.r - 2, -2);
+  ctx.lineTo(bird.r + 8, 0);
+  ctx.lineTo(bird.r - 2, 4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  // sky gradient handled by CSS background, just draw clouds
+  ctx.fillStyle = 'rgba(255,255,255,0.6)';
+  for (let i = 0; i < 3; i++) {
+    const cx = ((i * 160) + (frame * -0.3)) % (W + 100) - 50;
+    ctx.beginPath();
+    ctx.arc(cx, 80 + i * 60, 20, 0, Math.PI * 2);
+    ctx.arc(cx + 20, 75 + i * 60, 25, 0, Math.PI * 2);
+    ctx.arc(cx + 40, 80 + i * 60, 18, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  drawPipes();
+  drawBackgroundExtras();
+  drawBird();
+}
+
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+// Input handlers
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Space') { e.preventDefault(); flap(); }
+});
+canvas.addEventListener('mousedown', flap);
+canvas.addEventListener('touchstart', (e) => { e.preventDefault(); flap(); }, { passive: false });
+
+resetGame();
+loop();
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  });
+}
+</script>
+</body>
+</html>
